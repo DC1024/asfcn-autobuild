@@ -35,10 +35,37 @@ jobs:
 
       - name: 解析上游 ASF 稳定版版本
         id: ver
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          TAG=$(curl -sSfL https://api.github.com/repos/JustArchiNET/ArchiSteamFarm/releases/latest \
-                | python3 -c "import sys,json;print(json.load(sys.stdin)['tag_name'])")
+          # 必须带 Token 调用：GitHub 托管 runner 的出口 IP 是共享池，匿名 REST API 只有
+          # 60 次/小时/IP，会被别的项目打满而返回 403（曾导致 #126、#139 两次失败）。
+          # 认证后配额按 installation 计，1000 次/小时，足够本工作流的 2 小时轮询。
+          # 注意：不要改成 git ls-remote 排序取最大版本 —— ASF 的 6.3.11.x 全是预发布，
+          # tag 名不带 -rc 后缀，排序会误选预发布；只有 releases/latest 才排除它们。
+          URL=https://api.github.com/repos/JustArchiNET/ArchiSteamFarm/releases/latest
+          # Token 为空时不要发空 Bearer 头（那样会得到 401 而非退回匿名），故按需拼装。
+          AUTH=()
+          [ -n "${GH_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer $GH_TOKEN")
+          # 用 runner 提供的绝对临时目录，避免 curl 与 python 对 /tmp 解析不一致。
+          OUT="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/asf.json"
+          CODE=000
+          for i in 1 2 3 4 5; do
+            CODE=$(curl -sSL -o "$OUT" -w '%{http_code}' \
+                        "${AUTH[@]}" \
+                        -H "Accept: application/vnd.github+json" \
+                        -H "X-GitHub-Api-Version: 2022-11-28" \
+                        "$URL" || echo 000)
+            echo "attempt $i -> HTTP $CODE"
+            if [ "$CODE" = "200" ]; then break; fi
+            sleep $((i * 5))
+          done
+          if [ "$CODE" != "200" ]; then
+            echo "::error::获取上游稳定版失败（HTTP $CODE）: $(head -c 300 "$OUT" 2>/dev/null)"
+            exit 1
+          fi
+          TAG=$(ASF_JSON="$OUT" python3 -c "import json,os;print(json.load(open(os.environ['ASF_JSON']))['tag_name'])")
           echo "asf=$TAG" >> "$GITHUB_OUTPUT"
           echo "Upstream ASF stable: $TAG"
 
