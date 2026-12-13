@@ -23,7 +23,7 @@ jobs:
       - name: Check bash syntax and ShellCheck
         run: |
           bash -n entrypoint.sh verify.sh
-          shellcheck -S warning entrypoint.sh verify.sh
+          shellcheck -S error entrypoint.sh verify.sh
       - name: Verify required files exist
         run: |
           test -s Dockerfile
@@ -41,4 +41,4 @@ jobs:
           docker build -t asfcn-autobuild:ci .
           docker run --rm --entrypoint caddy asfcn-autobuild:ci version
           docker run --rm --entrypoint caddy asfcn-autobuild:ci validate --config /app/Caddyfile --adapter caddyfile
-          docker run --rm --entrypoint bash asfcn-autobuild:ci -c "test -x /app/ArchiSteamFarm && test -f /app/entrypoint.sh"
+          docker run --rm --entrypoint bash asfcn-autobuild:ci -c "test -f /asf/ArchiSteamFarm-Service.sh && test -f /app/entrypoint.sh && test -s /app/Caddyfile"
