@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: ShellCheck & Static Files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check bash syntax and ShellCheck
+        run: |
+          bash -n entrypoint.sh verify.sh
+          shellcheck -S error entrypoint.sh verify.sh
+      - name: Verify required files exist
+        run: |
+          test -s Dockerfile
+          test -s Caddyfile
+          test -s site/index.html
+
+  docker-smoke:
+    name: Docker Build & Caddyfile Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image and validate Caddyfile & binaries
+        run: |
+          docker build -t asfcn-autobuild:ci .
+          docker run --rm --entrypoint caddy asfcn-autobuild:ci version
+          docker run --rm --entrypoint caddy asfcn-autobuild:ci validate --config /app/Caddyfile --adapter caddyfile
+          docker run --rm --entrypoint bash asfcn-autobuild:ci -c "test -f /asf/ArchiSteamFarm-Service.sh && test -f /app/entrypoint.sh && test -s /app/Caddyfile"
